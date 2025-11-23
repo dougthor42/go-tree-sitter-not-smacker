@@ -8,24 +8,22 @@ TS_INCLUDE_DIR = "tree-sitter/lib/include"
 
 # 1. The Source Bundle
 # We define a cc_library that contains the sources but DOES NOT compile them.
-# It simply exposes them to the Go library, which is hardcoded to #include "lib.c".
+# It simply exposes them to the Go library.
 cc_library(
     name = "tree_sitter_sources",
-    # We leave srcs empty so we don't compile the code here (avoiding duplicate symbols)
     srcs = [],
     # We expose the .c files as headers so Cgo is allowed to see and #include them.
     hdrs = glob([
         TS_INCLUDE_DIR + "/**/*.h",
         TS_CORE_DIR + "/**/*.h",
-        TS_CORE_DIR + "/**/*.c", # Crucial: Expose lib.c and friends
-    ]),
+        TS_CORE_DIR + "/**/*.c",
+    ]) + ["allocator.c", "allocator.h"],
     # This adds -I flags so that '#include "lib.c"' in the Go file works.
     includes = [
         TS_INCLUDE_DIR,
         TS_CORE_DIR,
     ],
-    # "defines" propagate to dependents (unlike copts).
-    # This passes -D_DEFAULT_SOURCE to the Cgo compilation, fixing the 'le16toh' error.
+    # "defines" propagate to dependents.
     defines = ["_DEFAULT_SOURCE"],
     visibility = ["//visibility:public"],
 )
@@ -38,13 +36,16 @@ go_library(
         exclude = ["*_test.go"],
     ),
     cgo = True,
-    # Depending on the library above gives us:
-    # 1. The search paths (includes)
-    # 2. The macros (defines)
-    # 3. Access to the .c files (hdrs)
+    # FIX: Explicitly pass the include paths to Cgo.
+    # relying on cdeps propagation for 'includes' can sometimes be flaky with Cgo pre-processing.
+    copts = [
+        "-Itree-sitter/lib/src",
+        "-Itree-sitter/lib/include",
+    ],
     cdeps = [":tree_sitter_sources"],
     importpath = "github.com/tree-sitter/go-tree-sitter",
     visibility = ["//visibility:public"],
+    deps = ["@com_github_mattn_go_pointer//:go-pointer"],
 )
 
 # 3. The Test
