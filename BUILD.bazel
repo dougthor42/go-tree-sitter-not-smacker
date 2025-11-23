@@ -2,42 +2,31 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 # -------------------------------------------------------------------------
 # CONFIGURATION
-# Adjust this path if your C files are in "src/" instead of "tree-sitter/lib/src/"
 # -------------------------------------------------------------------------
 TS_CORE_DIR = "tree-sitter/lib/src"
 TS_INCLUDE_DIR = "tree-sitter/lib/include"
 
-# 1. The C Library (The Core)
-# We separate this from the Go library to strictly control compilation flags
-# and prevent "Multiple Definition" errors caused by compiling headers.
+# 1. The Source Bundle
+# We define a cc_library that contains the sources but DOES NOT compile them.
+# It simply exposes them to the Go library, which is hardcoded to #include "lib.c".
 cc_library(
-    name = "tree_sitter_core",
-    # Only compile lib.c. It acts as a "Unity Build" and #includes the other files.
-    # If we glob(["**/*.c"]), we compile parser.c twice (once alone, once inside lib.c).
-    srcs = [TS_CORE_DIR + "/lib.c"],
-
-    # Expose headers to Cgo
+    name = "tree_sitter_sources",
+    # We leave srcs empty so we don't compile the code here (avoiding duplicate symbols)
+    srcs = [],
+    # We expose the .c files as headers so Cgo is allowed to see and #include them.
     hdrs = glob([
         TS_INCLUDE_DIR + "/**/*.h",
         TS_CORE_DIR + "/**/*.h",
+        TS_CORE_DIR + "/**/*.c", # Crucial: Expose lib.c and friends
     ]),
-
-    # "textual_hdrs" are files that are #included but not compiled directly.
-    # This makes parser.c, stack.c, etc. available to lib.c without compiling them separately.
-    textual_hdrs = glob(
-        [TS_CORE_DIR + "/**/*.c"],
-        exclude = [TS_CORE_DIR + "/lib.c", TS_CORE_DIR + "/wasm_store.c"]
-    ),
-
+    # This adds -I flags so that '#include "lib.c"' in the Go file works.
     includes = [
         TS_INCLUDE_DIR,
         TS_CORE_DIR,
     ],
-
-    # -D_DEFAULT_SOURCE: Fixes "undefined reference to 'le16toh'" on Linux
-    # -std=c99: Ensures standard compliance
-    copts = ["-D_DEFAULT_SOURCE", "-std=c99"],
-
+    # "defines" propagate to dependents (unlike copts).
+    # This passes -D_DEFAULT_SOURCE to the Cgo compilation, fixing the 'le16toh' error.
+    defines = ["_DEFAULT_SOURCE"],
     visibility = ["//visibility:public"],
 )
 
@@ -48,10 +37,12 @@ go_library(
         ["*.go"],
         exclude = ["*_test.go"],
     ),
-    # Enable Cgo to link against the C library
     cgo = True,
-    # Link the cc_library defined above
-    cdeps = [":tree_sitter_core"],
+    # Depending on the library above gives us:
+    # 1. The search paths (includes)
+    # 2. The macros (defines)
+    # 3. Access to the .c files (hdrs)
+    cdeps = [":tree_sitter_sources"],
     importpath = "github.com/tree-sitter/go-tree-sitter",
     visibility = ["//visibility:public"],
 )
@@ -61,6 +52,4 @@ go_test(
     name = "go-tree-sitter_test",
     srcs = glob(["*_test.go"]),
     embed = [":go-tree-sitter"],
-    # Ensure tests can find the compiled C code
-    cdeps = [":tree_sitter_core"],
 )
