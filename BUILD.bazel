@@ -1,66 +1,66 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
+# -------------------------------------------------------------------------
+# CONFIGURATION
+# Adjust this path if your C files are in "src/" instead of "tree-sitter/lib/src/"
+# -------------------------------------------------------------------------
+TS_CORE_DIR = "tree-sitter/lib/src"
+TS_INCLUDE_DIR = "tree-sitter/lib/include"
+
+# 1. The C Library (The Core)
+# We separate this from the Go library to strictly control compilation flags
+# and prevent "Multiple Definition" errors caused by compiling headers.
+cc_library(
+    name = "tree_sitter_core",
+    # Only compile lib.c. It acts as a "Unity Build" and #includes the other files.
+    # If we glob(["**/*.c"]), we compile parser.c twice (once alone, once inside lib.c).
+    srcs = [TS_CORE_DIR + "/lib.c"],
+
+    # Expose headers to Cgo
+    hdrs = glob([
+        TS_INCLUDE_DIR + "/**/*.h",
+        TS_CORE_DIR + "/**/*.h",
+    ]),
+
+    # "textual_hdrs" are files that are #included but not compiled directly.
+    # This makes parser.c, stack.c, etc. available to lib.c without compiling them separately.
+    textual_hdrs = glob(
+        [TS_CORE_DIR + "/**/*.c"],
+        exclude = [TS_CORE_DIR + "/lib.c", TS_CORE_DIR + "/wasm_store.c"]
+    ),
+
+    includes = [
+        TS_INCLUDE_DIR,
+        TS_CORE_DIR,
+    ],
+
+    # -D_DEFAULT_SOURCE: Fixes "undefined reference to 'le16toh'" on Linux
+    # -std=c99: Ensures standard compliance
+    copts = ["-D_DEFAULT_SOURCE", "-std=c99"],
+
+    visibility = ["//visibility:public"],
+)
+
+# 2. The Go Library
 go_library(
     name = "go-tree-sitter",
-    srcs = [
-        "allocator.c",
-        "allocator.go",
-        "allocator.h",
-        "dup_unix.go",
-        "dup_windows.go",
-        "edit.go",
-        "language.go",
-        "logger.go",
-        "lookahead_iterator.go",
-        "node.go",
-        "parser.go",
-        "point.go",
-        "query.go",
-        "ranges.go",
-        "tree.go",
-        "tree_cursor.go",
-        "tree_sitter.go",
-        "include/tree_sitter/api.h",
-    ] + glob(["src/**/*.c", "src/**/*.h"]),
+    srcs = glob(
+        ["*.go"],
+        exclude = ["*_test.go"],
+    ),
+    # Enable Cgo to link against the C library
     cgo = True,
-    copts = ["-Iinclude -Isrc -std=c11 -D_POSIX_C_SOURCE=200112L -D_DEFAULT_SOURCE"],
+    # Link the cc_library defined above
+    cdeps = [":tree_sitter_core"],
     importpath = "github.com/tree-sitter/go-tree-sitter",
     visibility = ["//visibility:public"],
-    deps = ["@com_github_mattn_go_pointer//:go-pointer"],
 )
 
-alias(
-    name = "go_default_library",
-    actual = ":go-tree-sitter",
-    visibility = ["//visibility:public"],
-)
-
+# 3. The Test
 go_test(
     name = "go-tree-sitter_test",
-    srcs = [
-        "edit_test.go",
-        "language_test.go",
-        "lookahead_iterator_test.go",
-        "node_test.go",
-        "parser_test.go",
-        "query_test.go",
-        "tree_cursor_test.go",
-        "tree_test.go",
-    ],
-    deps = [
-        ":go-tree-sitter",
-        "@com_github_stretchr_testify//assert",
-        "@com_github_tree_sitter_tree_sitter_c//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_cpp//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_embedded_template//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_go//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_html//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_java//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_javascript//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_json//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_php//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_python//bindings/go",
-        "@com_github_tree_sitter_tree_sitter_ruby//bindings/go:go_default_library",
-        "@com_github_tree_sitter_tree_sitter_rust//bindings/go:go_default_library",
-    ],
+    srcs = glob(["*_test.go"]),
+    embed = [":go-tree-sitter"],
+    # Ensure tests can find the compiled C code
+    cdeps = [":tree_sitter_core"],
 )
