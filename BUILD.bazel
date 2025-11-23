@@ -53,4 +53,21 @@ go_test(
     name = "go-tree-sitter_test",
     srcs = glob(["*_test.go"]),
     embed = [":go-tree-sitter"],
+    deps = [
+        ":go-tree-sitter",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_tree_sitter_tree_sitter_c//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_cpp//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_embedded_template//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_go//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_html//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_java//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_javascript//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_json//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_php//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_python//bindings/go",
+        "@com_github_tree_sitter_tree_sitter_ruby//bindings/go:go_default_library",
+        "@com_github_tree_sitter_tree_sitter_rust//bindings/go:go_default_library",
+    ],
+
 )
